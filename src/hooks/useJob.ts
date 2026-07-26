@@ -4,6 +4,7 @@ import type { JobWithRelations } from '@/types/domain'
 
 const SELECT =
   '*, device:devices(*), customer:customers(*), ' +
+  'assignee:profiles!repair_jobs_assigned_to_fkey(id, full_name, avatar_url), ' +
   'services:job_services(*), parts:job_parts(*), updates:job_updates(*)'
 
 async function fetchJob(id: string): Promise<JobWithRelations> {

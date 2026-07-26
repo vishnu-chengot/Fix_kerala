@@ -12,10 +12,18 @@ import type {
   WarrantyStatus,
 } from './database'
 
+/** Minimal staff identity embedded on a job (the assigned repair person). */
+export interface Assignee {
+  id: string
+  full_name: string
+  avatar_url: string | null
+}
+
 // A repair job joined with its related rows (as fetched by useJob).
 export interface JobWithRelations extends RepairJob {
   device: Device | null
   customer: Customer | null
+  assignee: Assignee | null
   services: JobService[]
   parts: JobPart[]
   updates: JobUpdate[]
@@ -24,6 +32,7 @@ export interface JobWithRelations extends RepairJob {
 export interface JobListItem extends RepairJob {
   device: Pick<Device, 'model' | 'device_type' | 'brand'> | null
   customer: Pick<Customer, 'full_name'> | null
+  assignee: Assignee | null
 }
 
 // Human-facing label + chip styling per job status.
@@ -105,8 +114,18 @@ export function pipelineIndex(status: JobStatus): number {
   return i === -1 ? 0 : i
 }
 
-export const currency = (n: number) =>
-  new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(n)
+// The active currency is set from the signed-in user's company (see useAuth /
+// setActiveCurrency). Defaults to INR. This module-level value keeps the many
+// existing `currency(n)` call sites working without threading company through props.
+let activeCurrency = 'INR'
+export function setActiveCurrency(code: string | null | undefined) {
+  if (code) activeCurrency = code
+}
+
+export const formatCurrency = (n: number, code: string = activeCurrency) =>
+  new Intl.NumberFormat('en-IN', { style: 'currency', currency: code, maximumFractionDigits: 2 }).format(n)
+
+export const currency = (n: number) => formatCurrency(n)
 
 export const shortDate = (iso: string | null) =>
   iso ? new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '—'

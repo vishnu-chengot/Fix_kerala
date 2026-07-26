@@ -19,7 +19,7 @@ export function AppShell({ children, hasTopBar, className }: Props) {
       <SideNav />
       <main
         className={clsx(
-          'mx-auto w-full max-w-[1200px] px-container-margin pb-[96px] md:ml-[240px] md:max-w-[calc(1200px-240px)] md:pb-xl',
+          'mx-auto w-full max-w-[1200px] px-container-margin pb-[96px] md:ml-[240px] md:w-[calc(100%-240px)] md:max-w-[calc(1200px-240px)] md:pb-xl',
           hasTopBar ? 'pt-[80px]' : 'pt-md',
           className,
         )}

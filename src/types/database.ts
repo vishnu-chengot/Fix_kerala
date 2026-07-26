@@ -23,15 +23,33 @@ export type InventoryCategory =
   | 'Cameras'
   | 'Other'
 
+export type Role = 'super_admin' | 'owner' | 'manager' | 'technician' | 'front_desk'
+export type CompanyPlan = 'free' | 'pro' | 'enterprise'
+
+export interface Company {
+  id: string
+  name: string
+  slug: string
+  logo_url: string | null
+  currency: string
+  address: string | null
+  phone: string | null
+  plan: CompanyPlan
+  created_at: string
+}
 export interface Profile {
   id: string
   full_name: string
-  role: 'owner' | 'manager' | 'technician' | 'front_desk'
+  role: Role
+  /** null only for super_admin (no company). */
+  company_id: string | null
   avatar_url: string | null
+  must_change_password: boolean
   created_at: string
 }
 export interface Customer {
   id: string
+  company_id: string
   full_name: string
   email: string | null
   phone: string | null
@@ -39,6 +57,7 @@ export interface Customer {
 }
 export interface Device {
   id: string
+  company_id: string
   customer_id: string | null
   device_type: DeviceType
   brand: string | null
@@ -52,6 +71,7 @@ export interface Device {
 }
 export interface RepairJob {
   id: string
+  company_id: string
   job_number: string
   public_token: string
   customer_id: string | null
@@ -64,12 +84,15 @@ export interface RepairJob {
   location: string | null
   estimated_completion: string | null
   total_cost: number
+  /** Owner-set override; null = use computed total_cost. */
+  price_override: number | null
   cancel_reason: string | null
   created_at: string
   updated_at: string
 }
 export interface JobService {
   id: string
+  company_id: string
   job_id: string
   name: string
   description: string | null
@@ -78,15 +101,21 @@ export interface JobService {
 }
 export interface JobPart {
   id: string
+  company_id: string
   job_id: string
   part_name: string
   part_number: string | null
+  /** Linked inventory part, or null for an off-catalog part. */
+  part_id: string | null
+  quantity: number
+  unit_price: number
   status: PartStatus
   eta: string | null
   created_at: string
 }
 export interface JobUpdate {
   id: string
+  company_id: string
   job_id: string
   label: string
   note: string | null
@@ -94,6 +123,7 @@ export interface JobUpdate {
 }
 export interface PartInventory {
   id: string
+  company_id: string
   category: InventoryCategory
   name: string
   sku: string | null
@@ -105,6 +135,7 @@ export interface PartInventory {
 }
 export interface Review {
   id: string
+  company_id: string
   job_id: string | null
   customer_name: string
   service_label: string | null
@@ -115,6 +146,7 @@ export interface Review {
 }
 export interface Warranty {
   id: string
+  company_id: string
   job_id: string | null
   service_name: string
   device_label: string | null
@@ -136,6 +168,7 @@ interface TableShape<T> {
 export interface Database {
   public: {
     Tables: {
+      companies: TableShape<Company>
       profiles: TableShape<Profile>
       customers: TableShape<Customer>
       devices: TableShape<Device>
@@ -153,18 +186,24 @@ export interface Database {
         Args: { p_token: string }
         Returns: TrackingPayload
       }
+      submit_feedback: {
+        Args: { p_token: string; p_rating: number; p_comment: string; p_customer_name: string }
+        Returns: void
+      }
     }
     Enums: Record<string, never>
     CompositeTypes: Record<string, never>
   }
 }
 
-// Shape returned by the public.track_repair() RPC.
+// Shape returned by the public.track_repair() RPC. company_id and other internal
+// fields are stripped server-side; effective_total reflects any owner override.
 export interface TrackingPayload {
-  job: Omit<RepairJob, 'customer_id' | 'assigned_to'>
-  device: Device | null
+  job: Omit<RepairJob, 'customer_id' | 'assigned_to' | 'company_id'> & { effective_total: number }
+  device: Omit<Device, 'company_id' | 'customer_id'> | null
   customer_first_name: string
-  services: JobService[]
-  updates: JobUpdate[]
-  parts: JobPart[]
+  currency: string
+  services: Omit<JobService, 'company_id'>[]
+  updates: Omit<JobUpdate, 'company_id'>[]
+  parts: Omit<JobPart, 'company_id'>[]
 }

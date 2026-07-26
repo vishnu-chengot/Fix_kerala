@@ -1,44 +1,32 @@
 import { useState } from 'react'
-import { Navigate, useLocation, useNavigate } from 'react-router-dom'
+import { Navigate, useNavigate } from 'react-router-dom'
 import { MaterialSymbol } from '@/components/ui/MaterialSymbol'
 import { useAuth } from '@/hooks/useAuth'
+import { homePath } from '@/components/layout/ProtectedRoute'
 import { clsx } from '@/lib/clsx'
 
-type Mode = 'signin' | 'signup'
-
 export function Login() {
-  const { session, signIn, signUp } = useAuth()
+  const { session, role, signIn } = useAuth()
   const navigate = useNavigate()
-  const location = useLocation() as { state?: { from?: { pathname?: string } } }
-  const from = location.state?.from?.pathname ?? '/dashboard'
 
-  const [mode, setMode] = useState<Mode>('signin')
-  const [fullName, setFullName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [showPw, setShowPw] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [info, setInfo] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
-  if (session) return <Navigate to={from} replace />
+  if (session) return <Navigate to={homePath(role)} replace />
 
   async function submit(e: React.FormEvent) {
     e.preventDefault()
     setError(null)
-    setInfo(null)
     setBusy(true)
     try {
-      if (mode === 'signin') {
-        const { error } = await signIn(email, password)
-        if (error) return setError(error)
-        navigate(from, { replace: true })
-      } else {
-        const { error } = await signUp(email, password, fullName || email.split('@')[0])
-        if (error) return setError(error)
-        setInfo('Account created. If email confirmation is enabled, check your inbox, then sign in.')
-        setMode('signin')
-      }
+      const { error } = await signIn(email, password)
+      if (error) return setError(error)
+      // Role/profile resolve via onAuthStateChange; the redirect above (and
+      // ProtectedRoute) routes the user to the right home.
+      navigate('/', { replace: true })
     } finally {
       setBusy(false)
     }
@@ -51,51 +39,11 @@ export function Login() {
         <div className="mb-md inline-flex h-16 w-16 items-center justify-center rounded-full bg-primary-container text-on-primary shadow-sm">
           <MaterialSymbol name="build_circle" filled size={32} />
         </div>
-        <h1 className="mb-xs font-display-lg text-display-lg text-on-surface">
-          {mode === 'signin' ? 'Welcome Back' : 'Create Account'}
-        </h1>
-        <p className="font-body-md text-body-md text-on-surface-variant">
-          {mode === 'signin' ? 'Sign in to manage your operations' : 'Set up your RepairFlow workspace'}
-        </p>
-      </div>
-
-      {/* Mode toggle */}
-      <div className="mb-lg">
-        <div className="relative flex h-[48px] items-center rounded-lg bg-surface-container-low p-xs">
-          <div
-            className="absolute top-xs h-[calc(100%-8px)] w-1/2 rounded border border-surface-variant bg-surface-container-lowest shadow-sm transition-transform duration-300"
-            style={{ transform: mode === 'signin' ? 'translateX(0)' : 'translateX(100%)' }}
-          />
-          {(['signin', 'signup'] as Mode[]).map((m) => (
-            <button
-              key={m}
-              type="button"
-              onClick={() => { setMode(m); setError(null); setInfo(null) }}
-              className={clsx(
-                'z-10 h-full flex-1 rounded font-label-md text-label-md transition-colors',
-                mode === m ? 'text-on-surface' : 'text-on-surface-variant',
-              )}
-            >
-              {m === 'signin' ? 'Sign In' : 'Sign Up'}
-            </button>
-          ))}
-        </div>
+        <h1 className="mb-xs font-display-lg text-display-lg text-on-surface">Welcome Back</h1>
+        <p className="font-body-md text-body-md text-on-surface-variant">Sign in to manage your operations</p>
       </div>
 
       <form className="space-y-md" onSubmit={submit}>
-        {mode === 'signup' && (
-          <Field label="Full Name" icon="badge">
-            <input
-              className={inputCls}
-              type="text"
-              placeholder="Alex Technician"
-              value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
-              autoComplete="name"
-            />
-          </Field>
-        )}
-
         <Field label="Email" icon="person">
           <input
             className={inputCls}
@@ -130,18 +78,13 @@ export function Login() {
             onChange={(e) => setPassword(e.target.value)}
             required
             minLength={6}
-            autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
+            autoComplete="current-password"
           />
         </Field>
 
         {error && (
           <p className="rounded-lg bg-error-container px-md py-sm font-label-md text-label-md text-on-error-container">
             {error}
-          </p>
-        )}
-        {info && (
-          <p className="rounded-lg bg-secondary-container px-md py-sm font-label-md text-label-md text-on-secondary-container">
-            {info}
           </p>
         )}
 
@@ -152,23 +95,14 @@ export function Login() {
         >
           {busy ? (
             <span className="h-5 w-5 animate-spin rounded-full border-2 border-on-primary border-t-transparent" />
-          ) : mode === 'signin' ? (
-            'Sign In'
           ) : (
-            'Create Account'
+            'Sign In'
           )}
         </button>
       </form>
 
       <p className="mt-xl text-center font-body-md text-body-md text-on-surface-variant">
-        {mode === 'signin' ? "Don't have an account? " : 'Already have an account? '}
-        <button
-          type="button"
-          onClick={() => setMode(mode === 'signin' ? 'signup' : 'signin')}
-          className="ml-xs font-headline-sm text-headline-sm text-primary-container"
-        >
-          {mode === 'signin' ? 'Sign up' : 'Sign in'}
-        </button>
+        New staff accounts are created by your shop owner or manager.
       </p>
     </main>
   )

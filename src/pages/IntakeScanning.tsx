@@ -59,6 +59,13 @@ export function IntakeScanning() {
           <div className="space-y-sm">
             <input
               autoFocus
+              type="text"
+              inputMode="text"
+              autoCapitalize="characters"
+              autoComplete="off"
+              autoCorrect="off"
+              spellCheck={false}
+              enterKeyHint="done"
               value={value}
               onChange={(e) => setValue(e.target.value)}
               placeholder="Enter serial or IMEI"

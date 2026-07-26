@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import type { Review } from '@/types/database'
 
@@ -13,6 +13,21 @@ async function fetchReviews(): Promise<Review[]> {
 
 export function useReviews() {
   return useQuery({ queryKey: ['reviews'], queryFn: fetchReviews })
+}
+
+/** Owner/manager reply to a customer review (tenant-scoped by RLS). */
+export function useReplyReview() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ id, reply }: { id: string; reply: string }) => {
+      const { error } = await supabase
+        .from('reviews')
+        .update({ reply: reply.trim() || null })
+        .eq('id', id)
+      if (error) throw error
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['reviews'] }),
+  })
 }
 
 export function reviewStats(reviews: Review[]) {

@@ -1,9 +1,12 @@
+import { useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { MaterialSymbol } from '@/components/ui/MaterialSymbol'
 import { ProgressStepper } from '@/components/ui/ProgressStepper'
 import { PageLoader } from '@/components/ui/Spinner'
-import { useTracking } from '@/hooks/useTracking'
-import { STATUS_META, currency, deviceIcon, fullDate } from '@/types/domain'
+import { Button } from '@/components/ui/Button'
+import { Input, Textarea } from '@/components/ui/Input'
+import { useTracking, useSubmitFeedback } from '@/hooks/useTracking'
+import { STATUS_META, formatCurrency, deviceIcon, fullDate } from '@/types/domain'
 import { clsx } from '@/lib/clsx'
 
 export function CustomerTracking() {
@@ -23,7 +26,7 @@ export function CustomerTracking() {
     )
   }
 
-  const { job, device, customer_first_name, updates } = data
+  const { job, device, customer_first_name, updates, currency: currencyCode } = data
   const meta = STATUS_META[job.status]
   const stalled = job.status === 'delayed'
   const ready = job.status === 'ready_for_pickup' || job.status === 'completed'
@@ -123,7 +126,7 @@ export function CustomerTracking() {
             <div className="flex flex-col rounded-xl border border-outline-variant bg-surface-container-lowest p-md">
               <MaterialSymbol name="payments" className="mb-sm text-primary" />
               <span className="font-label-md text-label-md text-on-surface-variant">{ready ? 'Final Cost' : 'Estimate'}</span>
-              <span className="mt-1 font-headline-sm text-headline-sm text-on-surface">{currency(Number(job.total_cost))}</span>
+              <span className="mt-1 font-headline-sm text-headline-sm text-on-surface">{formatCurrency(Number(job.effective_total), currencyCode)}</span>
             </div>
           </section>
         )}
@@ -172,6 +175,9 @@ export function CustomerTracking() {
           </section>
         )}
 
+        {/* Feedback — once the repair is done */}
+        {ready && <FeedbackSection token={token!} />}
+
         {/* Shop footer */}
         <section className="pb-xl pt-md text-center">
           <h5 className="mb-xs font-headline-sm text-headline-sm">Downtown Repair Pro</h5>
@@ -186,6 +192,77 @@ export function CustomerTracking() {
         </section>
       </main>
     </div>
+  )
+}
+
+function FeedbackSection({ token }: { token: string }) {
+  const submit = useSubmitFeedback()
+  const [rating, setRating] = useState(0)
+  const [hover, setHover] = useState(0)
+  const [comment, setComment] = useState('')
+  const [name, setName] = useState('')
+
+  if (submit.isSuccess) {
+    return (
+      <section className="mb-lg flex flex-col items-center gap-xs rounded-xl border border-emerald-200 bg-emerald-50 p-lg text-center">
+        <MaterialSymbol name="favorite" filled className="text-emerald-600" size={32} />
+        <h3 className="font-headline-sm text-headline-sm text-emerald-800">Thank you for your feedback!</h3>
+        <p className="font-body-md text-body-md text-emerald-700">We really appreciate you taking the time.</p>
+      </section>
+    )
+  }
+
+  // The RPC rejects a second submission for the same job.
+  const alreadySubmitted = submit.isError && /already submitted/i.test((submit.error as Error).message)
+
+  async function send(e: React.FormEvent) {
+    e.preventDefault()
+    if (rating < 1) return
+    await submit.mutateAsync({ token, rating, comment, customer_name: name }).catch(() => {})
+  }
+
+  return (
+    <section className="mb-lg rounded-xl border border-outline-variant bg-surface-container-lowest p-lg">
+      <h3 className="mb-xs font-headline-sm text-headline-sm text-on-surface">How did we do?</h3>
+      <p className="mb-md font-body-md text-body-md text-on-surface-variant">Rate your repair experience.</p>
+
+      <form onSubmit={send} className="space-y-md">
+        <div className="flex justify-center gap-xs" onMouseLeave={() => setHover(0)}>
+          {[1, 2, 3, 4, 5].map((n) => {
+            const active = n <= (hover || rating)
+            return (
+              <button
+                key={n}
+                type="button"
+                aria-label={`${n} star${n === 1 ? '' : 's'}`}
+                onClick={() => setRating(n)}
+                onMouseEnter={() => setHover(n)}
+                className="p-1 transition-transform active:scale-90"
+              >
+                <MaterialSymbol name="star" filled={active} size={36} className={active ? 'text-primary-container' : 'text-outline-variant'} />
+              </button>
+            )
+          })}
+        </div>
+
+        <Input label="Your name" name="fb_name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Optional" autoComplete="name" />
+        <Textarea name="fb_comment" label="Comment" value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Tell us about your experience…" />
+
+        {alreadySubmitted ? (
+          <p className="rounded-lg bg-secondary-container px-md py-sm font-label-md text-label-md text-on-secondary-container">
+            Feedback has already been submitted for this repair. Thank you!
+          </p>
+        ) : submit.isError ? (
+          <p className="rounded-lg bg-error-container px-md py-sm font-label-md text-label-md text-on-error-container">
+            {(submit.error as Error).message}
+          </p>
+        ) : null}
+
+        <Button type="submit" fullWidth loading={submit.isPending} disabled={rating < 1 || alreadySubmitted} icon="send">
+          Submit feedback
+        </Button>
+      </form>
+    </section>
   )
 }
 

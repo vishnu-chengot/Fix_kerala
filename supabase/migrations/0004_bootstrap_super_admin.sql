@@ -1,0 +1,36 @@
+-- Bootstrap the first platform super_admin.
+--
+-- A super_admin onboards companies and has no company of their own
+-- (profiles.company_id IS NULL, role = 'super_admin').
+--
+-- There are two supported ways to create it. Pick ONE, then fill in the user id
+-- / email and run.
+--
+-- ── Option A: promote an existing auth user ────────────────────────────────
+-- 1. Create the user in the Supabase Dashboard → Authentication → Add user
+--    (or have them sign up once). This fires handle_new_user(), which inserts a
+--    profile with role 'technician' and company_id = NULL.
+--    NOTE: that interim row violates profiles_company_role_chk, so create the
+--    user via Dashboard "Add user" with raw user metadata { "role": "super_admin" }
+--    to land directly as a valid super_admin, OR temporarily skip the check as
+--    shown below.
+--
+--   begin;
+--     alter table public.profiles drop constraint profiles_company_role_chk;
+--     update public.profiles
+--        set role = 'super_admin', company_id = null
+--      where id = '<AUTH_USER_UUID_HERE>';
+--     alter table public.profiles add constraint profiles_company_role_chk check (
+--       (role = 'super_admin' and company_id is null) or
+--       (role <> 'super_admin' and company_id is not null)
+--     );
+--   commit;
+--
+-- ── Option B: set metadata at creation time (cleanest) ─────────────────────
+--   Dashboard → Authentication → Add user → "User Metadata":
+--     { "full_name": "Platform Admin", "role": "super_admin" }
+--   handle_new_user() then stamps a valid super_admin profile automatically;
+--   no SQL needed here.
+--
+-- This migration intentionally performs no action by default.
+do $$ begin raise notice 'See comments: bootstrap the first super_admin manually.'; end $$;

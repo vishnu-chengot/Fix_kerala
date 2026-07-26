@@ -4,26 +4,30 @@ import { AppShell } from '@/components/layout/AppShell'
 import { TopAppBar } from '@/components/layout/TopAppBar'
 import { MaterialSymbol } from '@/components/ui/MaterialSymbol'
 import { Button } from '@/components/ui/Button'
+import { Combobox } from '@/components/ui/Combobox'
+import { ErrorState } from '@/components/ui/Spinner'
 import { clsx } from '@/lib/clsx'
 import type { DeviceType } from '@/types/database'
-import type { IntakeInput } from '@/hooks/useJobMutations'
+import { useCreateIntake, type IntakeInput } from '@/hooks/useJobMutations'
+import { BRANDS, COLORS, STORAGE_OPTIONS, modelsForBrand } from '@/lib/deviceOptions'
 
 interface IssueOption {
   key: string
   label: string
   icon: string
-  service: { name: string; description?: string; price: number }
 }
 
+// Quick tags that build the reported-issue summary. No prices — the technician
+// adds parts and service charges after diagnosing the device.
 const ISSUES: IssueOption[] = [
-  { key: 'battery', label: 'Battery', icon: 'battery_charging_full', service: { name: 'Battery Replacement', description: 'Includes calibration', price: 89.95 } },
-  { key: 'display', label: 'Display', icon: 'screenshot_frame', service: { name: 'Screen Replacement', description: 'Parts & Labor', price: 199.0 } },
-  { key: 'charging', label: 'Charging', icon: 'electrical_services', service: { name: 'Charging Port Repair', price: 79.0 } },
-  { key: 'speaker', label: 'Speaker', icon: 'volume_up', service: { name: 'Speaker / Audio Repair', price: 59.0 } },
-  { key: 'camera', label: 'Camera', icon: 'photo_camera', service: { name: 'Camera Module Repair', price: 89.0 } },
-  { key: 'software', label: 'Software', icon: 'settings_suggest', service: { name: 'Software Diagnostics', price: 49.0 } },
-  { key: 'water', label: 'Water Damage', icon: 'water_drop', service: { name: 'Liquid Damage Cleaning', price: 119.0 } },
-  { key: 'logic', label: 'Logic Board', icon: 'memory', service: { name: 'Logic Board Repair', price: 249.0 } },
+  { key: 'battery', label: 'Battery', icon: 'battery_charging_full' },
+  { key: 'display', label: 'Display', icon: 'screenshot_frame' },
+  { key: 'charging', label: 'Charging', icon: 'electrical_services' },
+  { key: 'speaker', label: 'Speaker', icon: 'volume_up' },
+  { key: 'camera', label: 'Camera', icon: 'photo_camera' },
+  { key: 'software', label: 'Software', icon: 'settings_suggest' },
+  { key: 'water', label: 'Water Damage', icon: 'water_drop' },
+  { key: 'logic', label: 'Logic Board', icon: 'memory' },
 ]
 
 const DEVICE_TYPES: { value: DeviceType; label: string }[] = [
@@ -36,11 +40,23 @@ const DEVICE_TYPES: { value: DeviceType; label: string }[] = [
 ]
 
 const field =
-  'form-input min-h-[48px] w-full rounded-lg border border-outline-variant bg-surface-container-lowest px-md font-body-md text-body-md text-on-surface placeholder:text-surface-dim focus:border-primary-container focus:outline-none focus:ring-0'
+  'form-input min-h-[48px] w-full rounded-lg border border-outline-variant bg-surface-container-lowest px-md font-body-md text-body-md text-on-surface placeholder:text-surface-dim focus:border-primary-container focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-container'
+const fieldBad = 'border-error focus:border-error focus-visible:ring-error'
+
+// Loose but useful guards. Email/phone are optional; when present they must look
+// plausible. Serial/IMEI have light format checks so obvious typos are caught.
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const PHONE_RE = /^[+]?[\d\s()-]{7,15}$/
+
+type FormErrors = Partial<
+  Record<'fullName' | 'phone' | 'email' | 'brand' | 'model' | 'imei' | 'issue', string>
+>
 
 export function Intake() {
   const navigate = useNavigate()
   const location = useLocation() as { state?: { prefillSerial?: string } }
+  const createIntake = useCreateIntake()
+  const [error, setError] = useState<string | null>(null)
 
   const [fullName, setFullName] = useState('')
   const [phone, setPhone] = useState('')
@@ -55,9 +71,28 @@ export function Intake() {
   const [issues, setIssues] = useState<Set<string>>(new Set())
   const [notes, setNotes] = useState('')
 
-  const canContinue = fullName.trim() && model.trim() && issues.size > 0
+  // A field's error only shows after the user has touched it (or tried to submit).
+  const [touched, setTouched] = useState<Record<string, boolean>>({})
+
+  function validate(): FormErrors {
+    const e: FormErrors = {}
+    if (!fullName.trim()) e.fullName = 'Customer name is required.'
+    if (phone.trim() && !PHONE_RE.test(phone.trim())) e.phone = 'Enter a valid phone number.'
+    if (email.trim() && !EMAIL_RE.test(email.trim())) e.email = 'Enter a valid email address.'
+    if (!brand.trim()) e.brand = 'Brand is required.'
+    if (!model.trim()) e.model = 'Model is required.'
+    if (imei.trim() && !/^\d{15}$/.test(imei.replace(/\s/g, ''))) e.imei = 'IMEI must be 15 digits.'
+    if (issues.size === 0 && !notes.trim()) e.issue = 'Select an issue or describe the problem.'
+    return e
+  }
+
+  const errors = validate()
+  const err = (k: keyof FormErrors) => (touched[k] ? errors[k] : undefined)
+  const markTouched = (k: string) => setTouched((t) => ({ ...t, [k]: true }))
+  const canContinue = Object.keys(errors).length === 0
 
   function toggleIssue(key: string) {
+    setTouched((t) => ({ ...t, issue: true }))
     setIssues((prev) => {
       const next = new Set(prev)
       next.has(key) ? next.delete(key) : next.add(key)
@@ -65,8 +100,13 @@ export function Intake() {
     })
   }
 
-  function proceed() {
-    const services = ISSUES.filter((i) => issues.has(i.key)).map((i) => i.service)
+  async function createJob() {
+    // Reveal every error at once if the user submits an incomplete form.
+    if (!canContinue) {
+      setTouched({ fullName: true, phone: true, email: true, brand: true, model: true, imei: true, issue: true })
+      return
+    }
+    const tags = ISSUES.filter((i) => issues.has(i.key)).map((i) => i.label).join(', ')
     const payload: IntakeInput = {
       customer: { full_name: fullName.trim(), phone: phone.trim(), email: email.trim() },
       device: {
@@ -78,10 +118,17 @@ export function Intake() {
         imei: imei.trim() || undefined,
         storage: storage.trim() || undefined,
       },
-      issue_summary: notes.trim() || ISSUES.filter((i) => issues.has(i.key)).map((i) => i.label).join(', '),
-      services,
+      // Combine the issue tags with any free-text notes into one summary.
+      issue_summary: [tags, notes.trim()].filter(Boolean).join(' — ') || undefined,
+      services: [], // charges are added after diagnosis on the job page
     }
-    navigate('/intake/summary', { state: { intake: payload } })
+    setError(null)
+    try {
+      const job = await createIntake.mutateAsync(payload)
+      navigate(`/jobs/${job.id}`, { replace: true })
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to create the repair job.')
+    }
   }
 
   return (
@@ -89,25 +136,50 @@ export function Intake() {
       <TopAppBar title="New Repair" showBack />
 
       <div className="mx-auto w-full max-w-2xl">
-        {/* Step indicator */}
         <div className="mb-lg mt-md">
-          <div className="mb-xs flex items-center justify-between">
-            <span className="font-label-sm text-label-sm uppercase tracking-wider text-on-surface-variant">Step 1 of 2</span>
-            <span className="font-label-sm text-label-sm font-bold text-primary">Intake Details</span>
-          </div>
-          <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-container-high">
-            <div className="h-full rounded-full bg-primary" style={{ width: '50%' }} />
-          </div>
+          <h1 className="font-headline-lg-mobile text-headline-lg-mobile text-on-surface">Log a new repair</h1>
+          <p className="mt-xs font-body-md text-body-md text-on-surface-variant">
+            Capture the customer, device and reported issue. Parts &amp; charges are added after diagnosis.
+          </p>
         </div>
-
-        <h1 className="mb-lg font-headline-lg-mobile text-headline-lg-mobile text-on-surface">Log a new repair</h1>
 
         {/* Customer */}
         <Section title="Customer">
-          <input className={field} placeholder="Full name" value={fullName} onChange={(e) => setFullName(e.target.value)} />
+          <Field error={err('fullName')}>
+            <input
+              className={clsx(field, err('fullName') && fieldBad)}
+              placeholder="Full name *"
+              autoComplete="name"
+              value={fullName}
+              onChange={(e) => setFullName(e.target.value)}
+              onBlur={() => markTouched('fullName')}
+            />
+          </Field>
           <div className="grid grid-cols-2 gap-sm">
-            <input className={field} placeholder="Phone" value={phone} onChange={(e) => setPhone(e.target.value)} />
-            <input className={field} placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} />
+            <Field error={err('phone')}>
+              <input
+                className={clsx(field, err('phone') && fieldBad)}
+                type="tel"
+                inputMode="tel"
+                autoComplete="tel"
+                placeholder="Phone"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                onBlur={() => markTouched('phone')}
+              />
+            </Field>
+            <Field error={err('email')}>
+              <input
+                className={clsx(field, err('email') && fieldBad)}
+                type="email"
+                inputMode="email"
+                autoComplete="email"
+                placeholder="Email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                onBlur={() => markTouched('email')}
+              />
+            </Field>
           </div>
         </Section>
 
@@ -130,16 +202,45 @@ export function Intake() {
             ))}
           </div>
           <div className="grid grid-cols-2 gap-sm">
-            <input className={field} placeholder="Brand (e.g. Apple)" value={brand} onChange={(e) => setBrand(e.target.value)} />
-            <input className={field} placeholder="Model *" value={model} onChange={(e) => setModel(e.target.value)} />
+            <Combobox
+              placeholder="Brand (e.g. Apple) *"
+              options={BRANDS}
+              value={brand}
+              onChange={(v) => {
+                setBrand(v)
+                markTouched('brand')
+              }}
+              onBlur={() => markTouched('brand')}
+              error={err('brand')}
+            />
+            <Combobox
+              placeholder="Model *"
+              options={modelsForBrand(brand)}
+              value={model}
+              onChange={(v) => {
+                setModel(v)
+                markTouched('model')
+              }}
+              onBlur={() => markTouched('model')}
+              error={err('model')}
+            />
           </div>
           <div className="grid grid-cols-2 gap-sm">
-            <input className={field} placeholder="Color" value={color} onChange={(e) => setColor(e.target.value)} />
-            <input className={field} placeholder="Storage (e.g. 256 GB)" value={storage} onChange={(e) => setStorage(e.target.value)} />
+            <Combobox placeholder="Color" options={COLORS} value={color} onChange={setColor} />
+            <Combobox placeholder="Storage (e.g. 256 GB)" options={STORAGE_OPTIONS} value={storage} onChange={setStorage} />
           </div>
           <div className="grid grid-cols-2 gap-sm">
             <input className={field} placeholder="Serial number" value={serial} onChange={(e) => setSerial(e.target.value)} />
-            <input className={field} placeholder="IMEI" value={imei} onChange={(e) => setImei(e.target.value)} />
+            <Field error={err('imei')}>
+              <input
+                className={clsx(field, err('imei') && fieldBad)}
+                inputMode="numeric"
+                placeholder="IMEI (15 digits)"
+                value={imei}
+                onChange={(e) => setImei(e.target.value)}
+                onBlur={() => markTouched('imei')}
+              />
+            </Field>
           </div>
           <button
             onClick={() => navigate('/intake/scan')}
@@ -175,18 +276,29 @@ export function Intake() {
             })}
           </div>
           <textarea
-            className="min-h-[100px] w-full resize-none rounded-lg border border-outline-variant bg-surface-container-lowest p-md font-body-md text-body-md focus:border-primary-container focus:outline-none focus:ring-0"
+            className={clsx(
+              'min-h-[100px] w-full resize-none rounded-lg border bg-surface-container-lowest p-md font-body-md text-body-md focus:outline-none focus:ring-0',
+              err('issue') ? 'border-error focus:border-error' : 'border-outline-variant focus:border-primary-container',
+            )}
             placeholder="Additional details — describe the behavior of the device…"
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
+            onBlur={() => markTouched('issue')}
           />
+          {err('issue') && <p className="font-label-sm text-label-sm text-error">{err('issue')}</p>}
         </Section>
       </div>
 
       {/* Footer */}
       <div className="sticky bottom-[88px] z-30 -mx-container-margin border-t border-outline-variant bg-surface px-container-margin pt-md md:bottom-md md:mx-0 md:rounded-xl md:border">
-        <Button fullWidth disabled={!canContinue} onClick={proceed} icon="arrow_forward">
-          Review &amp; Authorize
+        {error && <div className="mb-sm"><ErrorState message={error} /></div>}
+        <Button
+          fullWidth
+          loading={createIntake.isPending}
+          onClick={createJob}
+          icon="check"
+        >
+          Create Repair Job
         </Button>
       </div>
     </AppShell>
@@ -199,5 +311,15 @@ function Section({ title, children }: { title: string; children: React.ReactNode
       <h3 className="mb-sm font-label-md text-label-md uppercase tracking-wider text-on-surface-variant">{title}</h3>
       <div className="flex flex-col gap-sm">{children}</div>
     </section>
+  )
+}
+
+/** Wraps a plain input so it can show a validation message beneath it. */
+function Field({ error, children }: { error?: string; children: React.ReactNode }) {
+  return (
+    <div className="space-y-xs">
+      {children}
+      {error && <p className="font-label-sm text-label-sm text-error">{error}</p>}
+    </div>
   )
 }

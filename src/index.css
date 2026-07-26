@@ -62,3 +62,18 @@
   background-size: 200% 100%;
   animation: shimmer 2s infinite linear;
 }
+
+/* Card / list entrance animation (dashboard, etc.). GPU-friendly: transform + opacity. */
+@keyframes rise-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+.animate-rise-in {
+  animation: rise-in 0.32s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .animate-rise-in,
+  .shimmer {
+    animation: none;
+  }
+}

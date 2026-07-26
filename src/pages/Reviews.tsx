@@ -1,15 +1,21 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { AppShell } from '@/components/layout/AppShell'
 import { TopAppBar } from '@/components/layout/TopAppBar'
 import { MaterialSymbol } from '@/components/ui/MaterialSymbol'
+import { Button } from '@/components/ui/Button'
+import { Textarea } from '@/components/ui/Input'
 import { PageLoader, ErrorState } from '@/components/ui/Spinner'
-import { useReviews, reviewStats } from '@/hooks/useReviews'
+import { useReviews, reviewStats, useReplyReview } from '@/hooks/useReviews'
+import { useAuth } from '@/hooks/useAuth'
+import { can } from '@/lib/permissions'
 import { relativeTime } from '@/types/domain'
 import type { Review } from '@/types/database'
 import { clsx } from '@/lib/clsx'
 
 export function Reviews() {
   const reviews = useReviews()
+  const { role } = useAuth()
+  const canReply = can(role, 'replyFeedback')
   const stats = useMemo(() => reviewStats(reviews.data ?? []), [reviews.data])
 
   return (
@@ -62,7 +68,7 @@ export function Reviews() {
             {reviews.data && reviews.data.length > 0 ? (
               <div className="space-y-sm">
                 {reviews.data.map((review) => (
-                  <ReviewCard key={review.id} review={review} />
+                  <ReviewCard key={review.id} review={review} canReply={canReply} />
                 ))}
               </div>
             ) : (
@@ -75,9 +81,17 @@ export function Reviews() {
   )
 }
 
-function ReviewCard({ review }: { review: Review }) {
+function ReviewCard({ review, canReply }: { review: Review; canReply: boolean }) {
   const initials = useMemo(() => deriveInitials(review.customer_name), [review.customer_name])
   const subline = [review.service_label, relativeTime(review.created_at)].filter(Boolean).join(' • ')
+  const reply = useReplyReview()
+  const [editing, setEditing] = useState(false)
+  const [text, setText] = useState(review.reply ?? '')
+
+  async function save() {
+    await reply.mutateAsync({ id: review.id, reply: text })
+    setEditing(false)
+  }
 
   return (
     <div className="rounded-xl border border-outline-variant bg-surface-container-lowest p-md">
@@ -98,14 +112,39 @@ function ReviewCard({ review }: { review: Review }) {
         <p className="mt-sm font-body-md text-body-md text-on-surface">{review.comment}</p>
       )}
 
-      {review.reply && (
-        <div className="mt-md rounded-lg border border-outline-variant bg-surface p-md ml-lg">
-          <div className="mb-xs flex items-center gap-xs text-primary">
-            <MaterialSymbol name="reply" size={16} />
-            <h5 className="font-label-sm text-label-sm font-bold uppercase tracking-wider">Replied</h5>
+      {review.reply && !editing && (
+        <div className="mt-md ml-lg rounded-lg border border-outline-variant bg-surface p-md">
+          <div className="mb-xs flex items-center justify-between gap-xs">
+            <div className="flex items-center gap-xs text-primary">
+              <MaterialSymbol name="reply" size={16} />
+              <h5 className="font-label-sm text-label-sm font-bold uppercase tracking-wider">Replied</h5>
+            </div>
+            {canReply && (
+              <button onClick={() => { setText(review.reply ?? ''); setEditing(true) }} className="font-label-sm text-label-sm font-bold text-primary active:opacity-70">
+                Edit
+              </button>
+            )}
           </div>
           <p className="font-body-md text-body-md text-on-surface-variant">{review.reply}</p>
         </div>
+      )}
+
+      {/* Reply composer */}
+      {canReply && (editing || !review.reply) && (
+        editing ? (
+          <div className="mt-md ml-lg space-y-sm">
+            <Textarea name={`reply-${review.id}`} value={text} onChange={(e) => setText(e.target.value)} placeholder="Write a public reply to this customer…" autoFocus />
+            <div className="flex gap-sm">
+              <Button variant="secondary" className="h-9 px-md" onClick={() => setEditing(false)}>Cancel</Button>
+              <Button className="h-9 px-md" loading={reply.isPending} onClick={save} icon="reply">Post reply</Button>
+            </div>
+          </div>
+        ) : (
+          <button onClick={() => { setText(''); setEditing(true) }} className="mt-md ml-lg flex items-center gap-xs font-label-sm text-label-sm font-bold text-primary active:opacity-70">
+            <MaterialSymbol name="reply" size={16} />
+            Reply
+          </button>
+        )
       )}
     </div>
   )

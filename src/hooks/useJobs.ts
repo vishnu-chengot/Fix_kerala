@@ -3,7 +3,9 @@ import { supabase } from '@/lib/supabase'
 import type { JobListItem } from '@/types/domain'
 import type { JobStatus } from '@/types/database'
 
-const SELECT = '*, device:devices(model,device_type,brand), customer:customers(full_name)'
+const SELECT =
+  '*, device:devices(model,device_type,brand), customer:customers(full_name), ' +
+  'assignee:profiles!repair_jobs_assigned_to_fkey(id, full_name, avatar_url)'
 
 export interface JobsFilter {
   statuses?: JobStatus[]
@@ -35,7 +37,7 @@ export function useJobs(filter: JobsFilter = {}) {
   })
 }
 
-const ACTIVE: JobStatus[] = [
+export const ACTIVE_STATUSES: JobStatus[] = [
   'intake',
   'diagnosis',
   'awaiting_approval',
@@ -47,5 +49,5 @@ const ACTIVE: JobStatus[] = [
 
 /** Jobs currently in the shop (not completed/canceled/picked up). */
 export function useActiveJobs(search?: string) {
-  return useJobs({ statuses: ACTIVE, search })
+  return useJobs({ statuses: ACTIVE_STATUSES, search })
 }
